@@ -1,0 +1,740 @@
+                                  .model small
+.stack 100h
+
+.data
+
+; =====================================
+; MENUS STRINGS (Display UI Menus)
+; =====================================
+mainMenu db 10,13,'=====================================',10,13
+         db '         ALU SIMULATOR (16-BIT)      ',10,13
+         db '=====================================',10,13
+         db ' Current Mode: $'
+modeSign   db 'SIGNED (Range: -32768 to 32767)$'
+modeUnsign db 'UNSIGNED (Range: 0 to 65535)$'
+
+mainMenu2 db 10,13,'=====================================',10,13
+          db '1. Arithmetic Operations',10,13
+          db '2. Logical Operations',10,13
+          db '3. Bitwise / Shift Operations',10,13
+          db '4. Toggle Signed/Unsigned Mode',10,13
+          db '5. Exit Program',10,13
+          db '=====================================',10,13
+          db 'Enter Choice: $'
+
+arithMenu db 10,13,'=====================================',10,13
+          db '      ARITHMETIC OPERATIONS          ',10,13
+          db '=====================================',10,13
+          db '1. Addition',10,13
+          db '2. Subtraction',10,13
+          db '3. Multiplication',10,13
+          db '4. Division',10,13
+          db '5. Back to Main Menu',10,13
+          db '=====================================',10,13
+          db 'Enter Choice: $'
+
+logicMenu db 10,13,'=====================================',10,13
+          db '        LOGICAL OPERATIONS           ',10,13
+          db '=====================================',10,13
+          db '1. AND Operation',10,13
+          db '2. OR Operation',10,13
+          db '3. XOR Operation',10,13
+          db '4. NOT Operation',10,13
+          db '5. Back to Main Menu',10,13
+          db '=====================================',10,13
+          db 'Enter Choice: $'
+
+bitMenu   db 10,13,'=====================================',10,13
+          db '     BITWISE / SHIFT OPERATIONS      ',10,13
+          db '=====================================',10,13
+          db '1. Shift Left (SHL)',10,13
+          db '2. Shift Right (SHR)',10,13
+          db '3. Rotate Left (ROL)',10,13
+          db '4. Rotate Right (ROR)',10,13
+          db '5. Back to Main Menu',10,13
+          db '=====================================',10,13
+          db 'Enter Choice: $'
+
+; =====================================
+; MESSAGES & VARIABLES
+; =====================================
+msg1       db 10,13,'Enter First Number: $'
+msg2       db 10,13,'Enter Second Number: $'
+resultMsg  db 10,13,'Result (Decimal): $'
+binMsg     db 10,13,'Result (Binary):  $'
+flagHead   db 10,13,'--- CPU FLAGS STATUS ---$'
+zfMsg      db 10,13,'  Zero Flag      (ZF): $'
+cfMsg      db 10,13,'  Carry Flag     (CF): $'
+sfMsg      db 10,13,'  Sign Flag      (SF): $'
+ofMsg      db 10,13,'  Overflow Flag  (OF): $'
+pfMsg      db 10,13,'  Parity Flag    (PF): $'
+afMsg      db 10,13,'  Auxiliary Flag (AF): $'
+
+invalid     db 10,13,'Invalid Choice or Input!$'
+overflowMsg db 10,13,'Error: Input exceeds allowed 16-bit range! Try Again.$'
+divZeroMsg  db 10,13,'Error: Division by zero!$'
+pressKey    db 10,13,10,13,'Press any key to continue...$'
+
+num1        dw ?
+num2        dw ?
+result      dw ?
+rem         dw 0
+isDiv       db 0
+savedFlags  dw ?
+isSignedMode db 1      ; 1 = Signed mode (default), 0 = Unsigned mode
+isNegInput  db 0
+
+.code
+
+main proc
+    mov ax,@data
+    mov ds,ax
+
+startMainMenu:
+    call clearScreen
+
+    mov ah,09h
+    lea dx,mainMenu
+    int 21h
+
+    cmp isSignedMode,1
+    je printSignedText
+    lea dx,modeUnsign
+    jmp displayModeText
+printSignedText:
+    lea dx,modeSign
+displayModeText:
+    mov ah,09h
+    int 21h
+
+    mov ah,09h
+    lea dx,mainMenu2
+    int 21h
+
+    mov ah,01h
+    int 21h
+
+    cmp al,'1'
+    je showArithmetic
+    cmp al,'2'
+    je showLogical
+    cmp al,'3'
+    je showBitwise
+    cmp al,'4'
+    je toggleMode
+    cmp al,'5'
+    je exitProgram
+
+    mov ah,09h
+    lea dx,invalid
+    int 21h
+    call pause
+    jmp startMainMenu
+
+toggleMode:
+    xor isSignedMode,1
+    jmp startMainMenu
+
+showArithmetic:
+    call clearScreen
+    mov ah,09h
+    lea dx,arithMenu
+    int 21h
+
+    mov ah,01h
+    int 21h
+
+    cmp al,'1'
+    je addition
+    cmp al,'2'
+    je subtraction
+    cmp al,'3'
+    je multiplication
+    cmp al,'4'
+    je division
+    cmp al,'5'
+    je startMainMenu
+
+    mov ah,09h
+    lea dx,invalid
+    int 21h
+    call pause
+    jmp showArithmetic
+
+showLogical:
+    call clearScreen
+    mov ah,09h
+    lea dx,logicMenu
+    int 21h
+
+    mov ah,01h
+    int 21h
+
+    cmp al,'1'
+    je andOperation
+    cmp al,'2'
+    je orOperation
+    cmp al,'3'
+    je xorOperation
+    cmp al,'4'
+    je notOperation
+    cmp al,'5'
+    je startMainMenu
+
+    mov ah,09h
+    lea dx,invalid
+    int 21h
+    call pause
+    jmp showLogical
+
+showBitwise:
+    call clearScreen
+    mov ah,09h
+    lea dx,bitMenu
+    int 21h
+
+    mov ah,01h
+    int 21h
+
+    cmp al,'1'
+    je shlOperation
+    cmp al,'2'
+    je shrOperation
+    cmp al,'3'
+    je rolOperation
+    cmp al,'4'
+    je rorOperation
+    cmp al,'5'
+    je startMainMenu
+
+    mov ah,09h
+    lea dx,invalid
+    int 21h
+    call pause
+    jmp showBitwise
+
+; =====================================
+; ACTUAL OPERATIONS
+; =====================================
+
+addition:
+    call getTwoNumbers
+    mov isDiv,0
+    mov ax,num1
+    mov bx,num2
+    add ax,bx
+    pushf
+    mov result,ax
+    pop savedFlags
+    call displayAllOutputs
+    call pause
+    jmp showArithmetic
+
+subtraction:
+    call getTwoNumbers
+    mov isDiv,0
+    mov ax,num1
+    mov bx,num2
+    sub ax,bx
+    pushf
+    mov result,ax
+    pop savedFlags
+    call displayAllOutputs
+    call pause
+    jmp showArithmetic
+
+multiplication:
+    call getTwoNumbers
+    mov isDiv,0
+    mov ax,num1
+    mov bx,num2
+
+    cmp isSignedMode,1
+    je signedMul
+    mul bx
+    jmp postMul
+signedMul:
+    imul bx
+postMul:
+    pushf
+    mov result,ax        ; Lower 16 bits of 32-bit product saved
+    pop savedFlags
+    call displayAllOutputs
+    call pause
+    jmp showArithmetic
+
+division:
+    call getTwoNumbers
+    mov bx,num2
+    cmp bx,0
+    je divZeroError
+
+    mov isDiv,1
+    mov ax,num1
+
+    cmp isSignedMode,1
+    je signedDiv
+
+    mov dx,0             ; Clear DX before unsigned division
+    div bx
+    jmp postDiv
+signedDiv:
+    cwd                  ; Sign-extend AX into DX:AX for idiv
+    idiv bx
+postDiv:
+    pushf
+    mov result,ax        ; Quotient
+    mov rem,dx           ; Remainder
+    pop savedFlags
+    call displayAllOutputs
+    call pause
+    jmp showArithmetic
+
+divZeroError:
+    mov ah,09h
+    lea dx,divZeroMsg
+    int 21h
+    call pause
+    jmp showArithmetic
+
+andOperation:
+    call getTwoNumbers
+    mov isDiv,0
+    mov ax,num1
+    mov bx,num2
+    and ax,bx
+    pushf
+    mov result,ax
+    pop savedFlags
+    call displayAllOutputs
+    call pause
+    jmp showLogical
+
+orOperation:
+    call getTwoNumbers
+    mov isDiv,0
+    mov ax,num1
+    mov bx,num2
+    or ax,bx
+    pushf
+    mov result,ax
+    pop savedFlags
+    call displayAllOutputs
+    call pause
+    jmp showLogical
+
+xorOperation:
+    call getTwoNumbers
+    mov isDiv,0
+    mov ax,num1
+    mov bx,num2
+    xor ax,bx
+    pushf
+    mov result,ax
+    pop savedFlags
+    call displayAllOutputs
+    call pause
+    jmp showLogical
+
+notOperation:
+    call getOneNumber
+    mov isDiv,0
+    mov ax,num1
+    not ax
+    pushf
+    mov result,ax
+    pop savedFlags
+    call displayAllOutputs
+    call pause
+    jmp showLogical
+
+shlOperation:
+    call getOneNumber
+    mov isDiv,0
+    mov ax,num1
+    shl ax,1
+    pushf
+    mov result,ax
+    pop savedFlags
+    call displayAllOutputs
+    call pause
+    jmp showBitwise
+
+shrOperation:
+    call getOneNumber
+    mov isDiv,0
+    mov ax,num1
+    shr ax,1
+    pushf
+    mov result,ax
+    pop savedFlags
+    call displayAllOutputs
+    call pause
+    jmp showBitwise
+
+rolOperation:
+    call getOneNumber
+    mov isDiv,0
+    mov ax,num1
+    rol ax,1
+    pushf
+    mov result,ax
+    pop savedFlags
+    call displayAllOutputs
+    call pause
+    jmp showBitwise
+
+rorOperation:
+    call getOneNumber
+    mov isDiv,0
+    mov ax,num1
+    ror ax,1
+    pushf
+    mov result,ax
+    pop savedFlags
+    call displayAllOutputs
+    call pause
+    jmp showBitwise
+
+exitProgram:
+    mov ah,4ch
+    int 21h
+
+main endp
+
+
+inputNumber proc
+    push bx
+    push cx
+    push dx
+    push si
+
+inputStart:
+    mov bx,0             ; Accumulator = 0
+    mov si,10            ; FIX 1: multiplier always ready before any char read
+    mov isNegInput,0
+
+    mov ah,01h
+    int 21h              ; Read first character
+
+    cmp al,13            ; Enter on empty input -> value 0
+    je inputDone
+
+    cmp isSignedMode,1
+    jne checkFirstDigit
+    cmp al,'-'           ; Accept leading '-' in signed mode only
+    jne checkFirstDigit
+    mov isNegInput,1
+    jmp inputLoopChar    ; Go read the rest of the number
+
+checkFirstDigit:
+    cmp al,'0'
+    jb inputLoopChar     ; Not a digit - ignore and keep reading
+    cmp al,'9'
+    ja inputLoopChar
+    sub al,'0'
+    mov bl,al            ; BX = first digit
+    mov bh,0
+    ; Fall through into inputLoopChar to read remaining digits
+
+inputLoopChar:
+    mov ah,01h
+    int 21h              ; Read next character
+
+    cmp al,13            ; Enter = end of input
+    je checkSignApply
+
+    cmp al,'0'
+    jb inputLoopChar     ; Non-digit - ignore
+    cmp al,'9'
+    ja inputLoopChar
+
+    sub al,'0'
+    mov cl,al
+    mov ch,0             ; CX = new digit
+
+    mov ax,bx            ; AX = current accumulated value
+    mul si               ; AX = AX * 10  (SI = 10, always set at inputStart)
+
+    cmp dx,0             ; MUL overflow into DX?
+    jne inputOverflow
+
+    add ax,cx            ; AX = AX * 10 + new digit
+    jc inputOverflow     ; Carry = unsigned overflow
+
+    mov bx,ax
+    jmp inputLoopChar
+
+checkSignApply:
+    mov ax,bx
+
+    cmp isNegInput,1
+    jne checkRangeLimits
+
+    ; Negative path: magnitude must be <= 32768
+    cmp ax,8000h         ; 8000h = 32768
+    ja inputOverflow
+    neg ax               ; Two's-complement negate -> result in [-32768, -1]
+    jmp inputDone
+
+checkRangeLimits:
+    cmp isSignedMode,1
+    jne checkUnsignedRange
+
+    ; Positive signed: max 32767 (7FFFh)
+    cmp ax,7FFFh
+    ja inputOverflow
+    jmp inputDone
+
+checkUnsignedRange:
+    ; FIX 2: Unsigned range 0..65535. DX overflow check in the loop
+    ; catches most cases; this guard formalizes the intent.
+    cmp dx,0
+    jne inputOverflow
+    jmp inputDone        ; 0..65535 accepted as-is
+
+inputOverflow:
+    mov ah,09h
+    lea dx,overflowMsg
+    int 21h
+    jmp inputStart       ; Re-prompt
+
+inputDone:
+    pop si
+    pop dx
+    pop cx
+    pop bx
+    ret
+inputNumber endp
+
+; ------------------------------
+getTwoNumbers proc
+    mov ah,09h
+    lea dx,msg1
+    int 21h
+    call inputNumber
+    mov num1,ax
+
+    mov ah,09h
+    lea dx,msg2
+    int 21h
+    call inputNumber
+    mov num2,ax
+    ret
+getTwoNumbers endp
+
+; ------------------------------
+getOneNumber proc
+    mov ah,09h
+    lea dx,msg1
+    int 21h
+    call inputNumber
+    mov num1,ax
+    ret
+getOneNumber endp
+
+; ------------------------------
+displayAllOutputs proc
+    call showDecimalResult
+    call binaryDisplay
+    call show6Flags
+    ret
+displayAllOutputs endp
+
+
+showDecimalResult proc
+    mov ah,09h
+    lea dx,resultMsg
+    int 21h
+
+    mov ax,result
+
+    cmp isSignedMode,1
+    jne printUnsigned
+
+    test ax,8000h        ; Is the high bit set? (negative in signed mode)
+    jz printUnsigned
+
+    push ax
+    mov dl,'-'
+    mov ah,02h
+    int 21h              ; Print '-'
+    pop ax
+    neg ax               ; Make positive for digit extraction
+
+printUnsigned:
+    mov bx,10
+    mov cx,0             ; Digit counter
+
+convertLoop:
+    mov dx,0             ; Clear high word before each division
+    div bx               ; DX:AX / 10 -> AX = quotient, DX = remainder digit
+    push dx
+    inc cx
+    cmp ax,0
+    jne convertLoop
+
+printDigits:
+    pop dx
+    add dl,'0'
+    mov ah,02h
+    int 21h
+    loop printDigits
+
+    ; --- Fractional part (division only) ---
+    cmp isDiv,1
+    jne finishDecimal
+    cmp rem,0
+    je finishDecimal
+
+    mov dl,'.'
+    mov ah,02h
+    int 21h
+
+    ; Make remainder positive for display
+    mov ax,rem
+    cmp isSignedMode,1
+    jne startFractionProc
+    test ax,8000h
+    jz startFractionProc
+    neg ax
+startFractionProc:
+    mov rem,ax
+
+    mov cx,4             ; Print up to 4 fractional digits
+printFraction:
+    mov ax,rem
+    mov bx,10
+    mul bx               ; DX:AX = rem * 10
+
+    mov dx,0             ; FIX 3: clear DX so division is 16-bit only
+
+    mov bx,num2
+    cmp isSignedMode,1
+    jne performFracDiv
+    test bx,8000h
+    jz performFracDiv
+    neg bx               ; Use magnitude of divisor
+
+performFracDiv:
+    div bx               ; AX = (rem*10) / |divisor|, DX = new remainder
+    mov rem,dx
+
+    mov dl,al
+    add dl,'0'
+    mov ah,02h
+    int 21h
+
+    cmp rem,0
+    je finishDecimal
+    loop printFraction
+
+finishDecimal:
+    ret
+showDecimalResult endp
+
+binaryDisplay proc
+    mov ah,09h
+    lea dx,binMsg
+    int 21h
+
+    mov bx,result
+    mov cx,16
+binaryLoop:
+    shl bx,1             ; Shift MSB into CF
+    jc print1
+    mov dl,'0'
+    jmp printBit
+print1:
+    mov dl,'1'
+printBit:
+    mov ah,02h
+    int 21h
+    loop binaryLoop
+    ret
+binaryDisplay endp
+
+
+show6Flags proc
+    mov ah,09h
+    lea dx,flagHead
+    int 21h
+
+    mov ah,09h
+    lea dx,zfMsg
+    int 21h
+    mov ax,savedFlags
+    and ax,0040h         ; ZF = bit 6
+    call printFlagBit
+
+    mov ah,09h
+    lea dx,cfMsg
+    int 21h
+    mov ax,savedFlags
+    and ax,0001h         ; CF = bit 0
+    call printFlagBit
+
+    mov ah,09h
+    lea dx,sfMsg
+    int 21h
+    mov ax,savedFlags
+    and ax,0080h         ; SF = bit 7
+    call printFlagBit
+
+    mov ah,09h
+    lea dx,ofMsg
+    int 21h
+    mov ax,savedFlags
+    and ax,0800h         ; OF = bit 11
+    call printFlagBit
+
+    mov ah,09h
+    lea dx,pfMsg
+    int 21h
+    mov ax,savedFlags
+    and ax,0004h         ; PF = bit 2
+    call printFlagBit
+
+    mov ah,09h
+    lea dx,afMsg
+    int 21h
+    mov ax,savedFlags
+    and ax,0010h         ; AF = bit 4
+    call printFlagBit
+
+    ret
+show6Flags endp
+
+; printFlagBit: Called immediately after `and ax, maskBit`.
+;   The AND already set/cleared the processor ZF based on the isolated bit.
+printFlagBit proc
+    jz bitIsZero
+    mov dl,'1'
+    jmp printIt
+bitIsZero:
+    mov dl,'0'
+printIt:
+    mov ah,02h
+    int 21h
+    ret
+printFlagBit endp
+
+; ------------------------------
+pause proc
+    mov ah,09h
+    lea dx,pressKey
+    int 21h
+    mov ah,01h
+    int 21h
+    ret
+pause endp
+
+; ------------------------------
+clearScreen proc
+    mov ah,00h
+    mov al,03h
+    int 10h
+    ret
+clearScreen endp
+
+end main
